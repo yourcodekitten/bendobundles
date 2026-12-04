@@ -1735,7 +1735,11 @@ async fn listing_failure_pings_once_per_episode_and_rearms_on_recovery() {
 
     // Sync 1: the episode starts → exactly one listing-failure ping.
     handle(&deps, FulfillRequest::Sync).await;
-    assert_eq!(listing_pings(&discord).await, 1, "the first failing listing must ping");
+    assert_eq!(
+        listing_pings(&discord).await,
+        1,
+        "the first failing listing must ping"
+    );
     let st: SyncState = deps.store.get_sync_state().await.unwrap().unwrap();
     assert!(
         !st.ok && st.message.contains("404"),
@@ -1745,19 +1749,31 @@ async fn listing_failure_pings_once_per_episode_and_rearms_on_recovery() {
 
     // Sync 2: same episode → no second ping.
     handle(&deps, FulfillRequest::Sync).await;
-    assert_eq!(listing_pings(&discord).await, 1, "a continuing listing failure must NOT re-ping daily");
+    assert_eq!(
+        listing_pings(&discord).await,
+        1,
+        "a continuing listing failure must NOT re-ping daily"
+    );
 
     // Recovery: a successful listing ends the episode.
     humble.reset().await;
     mount_empty_listing(&humble).await;
     handle(&deps, FulfillRequest::Sync).await;
-    assert_eq!(listing_pings(&discord).await, 1, "a healthy sync must not ping");
+    assert_eq!(
+        listing_pings(&discord).await,
+        1,
+        "a healthy sync must not ping"
+    );
 
     // It breaks again → a new episode pings again.
     humble.reset().await;
     mount_404(&humble).await;
     handle(&deps, FulfillRequest::Sync).await;
-    assert_eq!(listing_pings(&discord).await, 2, "a new listing-failure episode must ping again");
+    assert_eq!(
+        listing_pings(&discord).await,
+        2,
+        "a new listing-failure episode must ping again"
+    );
 }
 
 /// Success from humble during ValidateCookie → CookieStatus{ok:true} and SyncState updated.
