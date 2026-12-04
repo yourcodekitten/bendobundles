@@ -72,3 +72,31 @@ against a real account. It does not mean we did.
 - Whether the old secure-area step-up (`{"error_id":"login_required"}` before a reveal) survived.
 - Whether the new library `id` equals our stored gamekeys.
 - A Kratos API-mode sign-in past the email step.
+
+## Where we are (end of 2026-12-04)
+
+- **Broken since 2026-11-12.** The daily sync (`brd-prod-ue1-bendobundles-sync`, 09:00 UTC) gets a 404 listing
+  orders; the last good sync was 2026-11-11T09:05Z. Nothing new has synced since. The site itself still serves
+  what was already stored.
+- **Alert fixed, not deployed.** #291 (merged `96eaafe`) pings once when listing fails and again after a recovery.
+  It ships with the port, in one deploy: a deploy now also carries the `lambda_runtime`/`lambda_http` bumps into
+  all three lambdas, and would only announce what we already know. Follow-up: #292.
+- **Our client's seven old-site calls**, all in `crates/humble-client/src/lib.rs`, and where each stands:
+
+| Our call | Old route | New site |
+|---|---|---|
+| `gamekeys` | `/api/v1/user/order` | mapped: library list (RSC) |
+| `order` | `/api/v1/order/{gk}?all_tpkds=true` | mapped: bundle page flight data, but no `machine_name` / keyindex |
+| `choice_month`, `choice_months` | `/membership/{month}`, `subscription_products_with_gamekeys` | partly: `subscriptionProducts` payload |
+| `choose_content` | choose POST | unknown (one tool says the step is gone) |
+| `reveal_key` | reveal POST | unknown |
+| `redeem_as_gift` | gift POST | unknown |
+| `login` | `/login`, `/processlogin` | Kratos; past the email step unknown |
+
+- **Biggest design risk:** whether the new library `id` is our stored gamekey. Our game ids are
+  `gamekey:machine_name`; the new pages have neither `machine_name` nor keyindex. If the ids differ, stored
+  claims need a migration.
+- **Needed from Ben** (asked 2026-12-04T07:10-05:00), because only a signed-in browser can show it:
+  1. what sign-in asks for after the email (password and an authenticator code, or a code sent by email);
+  2. "Copy as cURL" of the Reveal and the Gift requests from the browser's network tab, then sign out.
+- **Next:** write the port's spec with the unknowns marked open, then plan, review, build, deploy.
