@@ -1702,6 +1702,64 @@ async fn transient_listing_still_reconciles() {
     );
 }
 
+// LISTING-FAILURE EPISODE PING (2026-12-04): humble deleted `/api/v1/user/order` in its 2026-11
+// rebuild; every sync from 11-12 took the listing arm, persisted `ok=false`, and pinged NOBODY for 23
+// days. A listing failure must ping when its episode starts, stay quiet while it continues, and
+// re-arm once a sync lists successfully.
+// ---------------------------------------------------------------------------------------------
+#[tokio::test]
+async fn listing_failure_pings_once_per_episode_and_rearms_on_recovery() {
+    let Some(store) = store_or_skip("listing-404-episode").await else {
+        return;
+    };
+    async fn mount_404(humble: &MockServer) {
+        Mock::given(method("GET"))
+            .and(path("/api/v1/user/order"))
+            .respond_with(ResponseTemplate::new(404))
+            .mount(humble)
+            .await;
+    }
+    async fn listing_pings(discord: &MockServer) -> usize {
+        discord
+            .received_requests()
+            .await
+            .unwrap()
+            .iter()
+            .filter(|r| String::from_utf8_lossy(&r.body).contains("FAILED listing orders"))
+            .count()
+    }
+    let humble = MockServer::start().await;
+    mount_404(&humble).await;
+    let discord = discord_ok().await;
+    let deps = deps(store, &humble.uri(), Some(discord.uri()));
+
+    // Sync 1: the episode starts → exactly one listing-failure ping.
+    handle(&deps, FulfillRequest::Sync).await;
+    assert_eq!(listing_pings(&discord).await, 1, "the first failing listing must ping");
+    let st: SyncState = deps.store.get_sync_state().await.unwrap().unwrap();
+    assert!(
+        !st.ok && st.message.contains("404"),
+        "summary keeps the cause: {}",
+        st.message
+    );
+
+    // Sync 2: same episode → no second ping.
+    handle(&deps, FulfillRequest::Sync).await;
+    assert_eq!(listing_pings(&discord).await, 1, "a continuing listing failure must NOT re-ping daily");
+
+    // Recovery: a successful listing ends the episode.
+    humble.reset().await;
+    mount_empty_listing(&humble).await;
+    handle(&deps, FulfillRequest::Sync).await;
+    assert_eq!(listing_pings(&discord).await, 1, "a healthy sync must not ping");
+
+    // It breaks again → a new episode pings again.
+    humble.reset().await;
+    mount_404(&humble).await;
+    handle(&deps, FulfillRequest::Sync).await;
+    assert_eq!(listing_pings(&discord).await, 2, "a new listing-failure episode must ping again");
+}
+
 /// Success from humble during ValidateCookie → CookieStatus{ok:true} and SyncState updated.
 #[tokio::test]
 async fn validate_cookie_success_flags_ok() {
