@@ -5116,6 +5116,8 @@ async fn reconcile_routes_by_snapshot_when_flip_already_happened() {
         .unwrap();
 
     let humble = MockServer::start().await;
+    // A healthy listing, so the only ping counted is the one under test (#291 pings a failed listing).
+    mount_empty_listing(&humble).await;
     // Order: the tpk already redeemed (humble shows the pick spent AND the key burned) — B3.
     Mock::given(method("GET"))
         .and(path("/api/v1/order/GK"))
@@ -5296,6 +5298,8 @@ async fn reconcile_bundle_self_redeemed_recovers_and_pings() {
         .unwrap();
 
     let humble = MockServer::start().await;
+    // A healthy listing, so the only ping counted is the one under test (#291 pings a failed listing).
+    mount_empty_listing(&humble).await;
     // Order shows the tpk already redeemed with a recoverable key value; human_name matches the
     // ping's expected title binding for the bundle path.
     Mock::given(method("GET"))
