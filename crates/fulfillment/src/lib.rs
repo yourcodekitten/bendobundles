@@ -3806,15 +3806,22 @@ async fn run_sync(deps: &Deps) {
     // The private-library ping's episode marker (#47). Read once; every persist_sync lane
     // must carry it — a lane that never ran the ownership pass learned nothing and must not
     // reset the marker (that would re-arm the ping mid-episode).
-    let prev_private_pinged = match deps.store.get_sync_state().await {
-        Ok(Some(s)) => s.private_pinged,
-        Ok(None) => false, // first sync ever — no episode to carry
+    let prev_state = match deps.store.get_sync_state().await {
+        Ok(s) => s, // None = first sync ever — no episode to carry
         Err(e) => {
-            // Fails toward one duplicate ping (marker re-armed), never toward silence.
-            tracing::warn!(error = ?e, "sync: get_sync_state failed — private-ping marker read as false");
-            false
+            // Fails toward one duplicate ping (markers re-armed), never toward silence.
+            tracing::warn!(error = ?e, "sync: get_sync_state failed — episode markers read as unset");
+            None
         }
     };
+    let prev_private_pinged = prev_state.as_ref().is_some_and(|s| s.private_pinged);
+    // The listing-failure episode (2026-12-04): humble deleted `/api/v1/user/order` in its
+    // 2026-11 rebuild and every sync from 11-12 took the transient-listing arm below — which
+    // persisted the failure and told NO ONE, for 23 days. The previous run's own summary is the
+    // episode marker: ping when a listing failure STARTS, not on every day it continues.
+    let prev_listing_failed = prev_state
+        .as_ref()
+        .is_some_and(|s| !s.ok && s.message.starts_with(LISTING_FAILED_PREFIX));
     // Enrichment deadline is threaded from the caller via deps.steam_enrich_deadline. It was
     // computed from the lambda context's remaining time (minus the 180s margin) so `persist_sync`
     // + `end_sync_run` always have room to land — see compute_enrich_deadline.
@@ -3854,13 +3861,26 @@ async fn run_sync(deps: &Deps) {
             // Transient listing failure: reconcile doesn't need the listing, so parked-claim
             // recovery still runs this pass (it ran unconditionally before this ordering) —
             // a day's 429 on the listing shouldn't also cost a day of claim recovery.
+            // NOT always transient: a removed endpoint lands here too, every day, forever. So the
+            // first failing run of an episode pings; later runs of the same episode only log.
+            let summary = logged(&e, "sync failed listing orders");
+            if !prev_listing_failed {
+                ping_msg(
+                    deps,
+                    &OperatorMessage::fmt(
+                        "humble sync FAILED listing orders ({}) — nothing new syncs until this is fixed. If humble changed its site, the client needs a code change, not a new cookie",
+                        &[Part::Error(summary)],
+                    ),
+                )
+                .await;
+            }
             reconcile(deps, &mut healed_this_run, &mut cookie_ok).await;
             persist_sync(
                 deps,
                 false,
                 cookie_ok,
                 0,
-                &format!("sync failed listing orders: {e}"),
+                &format!("{LISTING_FAILED_PREFIX}{e}"),
                 prev_private_pinged,
             )
             .await;
@@ -4922,6 +4942,10 @@ async fn handle_validate_cookie(deps: &Deps) -> FulfillResponse {
         },
     }
 }
+
+/// The persisted summary of a run whose order LISTING failed. Also the listing-failure episode
+/// marker: `run_sync` reads the previous run's message for this prefix, so change both together.
+const LISTING_FAILED_PREFIX: &str = "sync failed listing orders: ";
 
 const COOKIE_DEAD_MSG: &str = "humble session cookie is DEAD and self-login could not heal it (not configured, or failed — \
      a failure pings separately with the reason) — break-glass: update the humble-cookie SSM \
