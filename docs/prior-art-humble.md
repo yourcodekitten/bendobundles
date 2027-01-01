@@ -73,6 +73,24 @@ against a real account. It does not mean we did.
 - Whether the new library `id` equals our stored gamekeys.
 - A Kratos API-mode sign-in past the email step.
 
+## Re-checked 2027-01-01
+
+- **Still nobody maps reveal, gift or choose.** humble-cli is at v2.1.0 (2026-12-28, head `bf43870`,
+  2026-12-31). It reads keys, tells the user to redeem them in the browser (`internal/commands/commands.go:385`)
+  and still takes a cookie from a browser sign-in (`cmd/humble-cli/main.go:35`). HumbleKeysLibrary PR #66 is
+  still open; #67–#69 act on gift state, expiry and Choice picks inside Playnite and send Humble no writes (no
+  POST or server-action call in their diffs). Ben's two asks
+  below still stand.
+- **Cloudflare can block a plain client.** A user running HumbleKeysLibrary #66–#69 on 2026-12-29 got HTTP 403
+  with Cloudflare's "Attention Required!" page on library page 1. Sending the same requests through `fetch()`
+  in a signed-in web view fixed it (#66 comment, 2026-12-29T08:08Z; one account, a desktop app). humble-cli's
+  users report no such 403 through 2026-12-31. It sends a Chrome user agent (`internal/api/humble.go:23`).
+- **Our probe from this box, signed out (2027-01-01T04:2x-05:00):** `GET /home/library` answers 200 with no
+  Cloudflare challenge, with a Chrome user agent and with `curl/8` alike. With `RSC: 1` it first answers
+  **307 to `/home/library?_rsc`**, then 200 with the flight payload. A client that stops at redirects gets no body.
+  Not measured: a signed-in request, and the sync lambda's own egress IP. Phase A needs one signed-in listing from
+  the lambda before anything is built on it.
+
 ## Where we are (end of 2026-12-04)
 
 - **Broken since 2026-11-12.** The daily sync (`brd-prod-ue1-bendobundles-sync`, 09:00 UTC) gets a 404 listing
